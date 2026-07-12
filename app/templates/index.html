@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EMMA-Lite — AI Healthcare Receptionist</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+
+  <div id="emergency-banner" class="emergency-banner hidden" role="alert">
+    <div class="emergency-banner__icon">!</div>
+    <div class="emergency-banner__body">
+      <div class="emergency-banner__title">Possible medical emergency detected</div>
+      <div class="emergency-banner__sub">EMMA has switched to safety mode. Please call your local emergency number immediately.</div>
+    </div>
+    <button id="dismiss-emergency" class="emergency-banner__close" aria-label="Dismiss">×</button>
+  </div>
+
+  <div class="layout">
+    <!-- ============================================================ Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand__logo">E</div>
+        <div class="brand__text">
+          <div class="brand__title">EMMA-Lite</div>
+          <div class="brand__sub">Healthcare Voice AI</div>
+        </div>
+      </div>
+
+      <section class="panel">
+        <div class="panel__title">Quick actions</div>
+        <button class="quick-btn" data-prompt="I have a fever since yesterday and a sore throat.">
+          <span class="quick-btn__dot quick-btn__dot--blue"></span>
+          Describe a symptom
+        </button>
+        <button class="quick-btn" data-prompt="I'd like to book an appointment for tomorrow morning.">
+          <span class="quick-btn__dot quick-btn__dot--green"></span>
+          Book an appointment
+        </button>
+        <button class="quick-btn" data-prompt="What are the symptoms of dehydration?">
+          <span class="quick-btn__dot quick-btn__dot--purple"></span>
+          General health question
+        </button>
+        <button class="quick-btn quick-btn--danger" data-prompt="I have severe chest pain and shortness of breath.">
+          <span class="quick-btn__dot quick-btn__dot--red"></span>
+          Emergency scenario (demo)
+        </button>
+      </section>
+
+      <section class="panel">
+        <div class="panel__title">Conversation</div>
+        <ul id="history-list" class="history-list">
+          <li class="history-list__empty">No turns yet.</li>
+        </ul>
+        <button id="reset-btn" class="ghost-btn">Clear conversation</button>
+      </section>
+
+      <section class="panel panel--status">
+        <div class="panel__title">System status</div>
+        <div class="status-row"><span class="status-dot" id="status-llm"></span><span>LLM (Gemini)</span><span class="status-val" id="status-llm-val">…</span></div>
+        <div class="status-row"><span class="status-dot" id="status-stt"></span><span>STT (Whisper)</span><span class="status-val" id="status-stt-val">…</span></div>
+        <div class="status-row"><span class="status-dot" id="status-tts"></span><span>TTS (pyttsx3)</span><span class="status-val" id="status-tts-val">…</span></div>
+        <div class="status-row"><span class="status-dot" id="status-rag"></span><span>RAG (FAISS)</span><span class="status-val" id="status-rag-val">…</span></div>
+      </section>
+    </aside>
+
+    <!-- ============================================================ Main -->
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar__left">
+          <div class="topbar__title">Receptionist Console</div>
+          <div class="topbar__sub">Conversational • RAG-grounded • Healthcare-safe</div>
+        </div>
+        <div class="topbar__right">
+          <div class="chip" id="chip-intent">intent: —</div>
+          <div class="chip" id="chip-latency">latency: —</div>
+          <div class="chip chip--live"><span class="live-dot"></span> Live session</div>
+        </div>
+      </header>
+
+      <section class="welcome" id="welcome-card">
+        <div class="welcome__eyebrow">Welcome</div>
+        <h1 class="welcome__title">Hi, I'm EMMA — your AI front-desk assistant.</h1>
+        <p class="welcome__body">Talk to me by voice or text. I can help you describe symptoms, book an appointment, or answer general questions about the clinic. I'm not a doctor, and I will always route emergencies to the appropriate services.</p>
+      </section>
+
+      <section class="chat" id="chat">
+        <!-- messages injected here -->
+      </section>
+
+      <div class="typing hidden" id="typing-indicator">
+        <span class="typing__dot"></span><span class="typing__dot"></span><span class="typing__dot"></span>
+        <span class="typing__label">EMMA is thinking…</span>
+      </div>
+
+      <!-- ====================================================== Composer -->
+      <div class="composer">
+        <div class="composer__row">
+          <button id="mic-btn" class="mic-btn" title="Hold to talk (or click to start/stop)">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+              <path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/>
+            </svg>
+          </button>
+
+          <div class="waveform" id="waveform">
+            <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+          </div>
+
+          <input
+            id="text-input"
+            class="composer__input"
+            type="text"
+            placeholder="Type a message, or press the microphone to speak…"
+            autocomplete="off"
+          />
+          <button id="send-btn" class="primary-btn">Send</button>
+        </div>
+        <div class="composer__hint">EMMA is for general information only. Always confirm clinical decisions with a licensed provider.</div>
+      </div>
+
+      <!-- ====================================================== Retrieval panel -->
+      <section class="retrieval">
+        <div class="retrieval__head">
+          <div class="retrieval__title">Retrieved knowledge</div>
+          <div class="retrieval__sub">Top passages used to ground EMMA's last reply</div>
+        </div>
+        <div id="retrieval-list" class="retrieval__list">
+          <div class="retrieval__empty">No retrievals yet. Ask a clinical or policy question to see grounding sources here.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <audio id="response-audio" preload="auto"></audio>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

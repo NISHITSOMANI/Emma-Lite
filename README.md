@@ -80,20 +80,25 @@ Pipeline layers, in order:
 
 ## Setup
 
-### 1. Clone and create a virtual environment
+### 1. Bootstrap the environment
 
-```bash
-git clone <this-repo> emma-lite
-cd emma-lite
-python3 -m venv .venv
-source .venv/bin/activate         # Windows: .venv\Scripts\activate
+On Windows:
+
+```powershell
+.\scripts\setup.ps1
 ```
 
-### 2. Install dependencies
+On macOS or Linux:
 
 ```bash
-pip install -r requirements.txt
+bash scripts/setup.sh
 ```
+
+The bootstrap scripts create `.venv`, install runtime and dev dependencies, copy `.env.example` to `.env` if needed, and install the pre-commit hook locally.
+
+### 2. Review configuration
+
+Open `.env` and set any required values, especially `GEMINI_API_KEY` if you want live Gemini responses.
 
 Notes:
 
@@ -101,22 +106,23 @@ Notes:
 - `pyttsx3` uses your OS speech engine. On Linux you may need `sudo apt-get install espeak ffmpeg`; on macOS, the built-in voices work out of the box; on Windows, SAPI is used automatically.
 - `faiss-cpu` is sufficient for the demo-scale KB.
 
-### 3. Configure environment
-
-```bash
-cp .env.example .env
-# then open .env and set GEMINI_API_KEY
-```
-
 Get a Gemini key from https://aistudio.google.com/app/apikey.
 
 If the key is missing the app still runs — `LLMService` falls back to a deterministic safe response so the rest of the pipeline can be demoed.
 
-### 4. Run the app
+### 3. Run the app
 
 ```bash
 python app.py
 ```
+
+### 4. Development workflow
+
+```bash
+pre-commit run --all-files
+```
+
+Use `CONTRIBUTING.md` for naming, branching, and review expectations.
 
 Open http://localhost:5000 in a modern browser (Chrome / Edge / Safari).
 

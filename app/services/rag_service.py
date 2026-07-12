@@ -8,20 +8,19 @@ via LangChain. The index is cached after first load for fast restarts.
 from __future__ import annotations
 
 import logging
-import os
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List
+from typing import Any
 
-from langchain_community.vectorstores import FAISS
-from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.document_loaders import TextLoader
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain_community.vectorstores import FAISS
 
 try:  # langchain >= 0.2 moved splitters into their own package
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 except ImportError:  # older langchain
-    from langchain.text_splitter import RecursiveCharacterTextSplitter  # type: ignore
+    from langchain.text_splitter import RecursiveCharacterTextSplitter
 
 logger = logging.getLogger(__name__)
 
@@ -70,13 +69,9 @@ class RAGService:
     def _kb_signature(self) -> dict:
         """Mtimes + sizes for every KB file. Used to detect changes."""
         files = sorted(self.kb_dir.glob("*"))
-        return {
-            f.name: (f.stat().st_mtime, f.stat().st_size)
-            for f in files
-            if f.is_file()
-        }
+        return {f.name: (f.stat().st_mtime, f.stat().st_size) for f in files if f.is_file()}
 
-    def _load_embeddings(self):
+    def _load_embeddings(self) -> Any:
         if self._embeddings is None:
             logger.info("Loading embeddings model: %s", self.embeddings_model_name)
             self._embeddings = HuggingFaceEmbeddings(
@@ -103,9 +98,7 @@ class RAGService:
         logger.info("Building FAISS index from %s", self.kb_dir)
         documents = self._load_documents()
         if not documents:
-            raise RuntimeError(
-                f"No knowledge base documents found in {self.kb_dir}"
-            )
+            raise RuntimeError(f"No knowledge base documents found in {self.kb_dir}")
 
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=self.chunk_size,
@@ -162,7 +155,7 @@ class RAGService:
         self._vectorstore = self._build_index()
         self._persist()
 
-    def retrieve(self, query: str, k: int = 3) -> List[RetrievedChunk]:
+    def retrieve(self, query: str, k: int = 3) -> list[RetrievedChunk]:
         if not query or not query.strip():
             return []
         if self._vectorstore is None:
@@ -182,7 +175,7 @@ class RAGService:
         return chunks
 
     @staticmethod
-    def format_context(chunks: List[RetrievedChunk]) -> str:
+    def format_context(chunks: list[RetrievedChunk]) -> str:
         """Format retrieved chunks as a single string suitable for prompting."""
         if not chunks:
             return "No relevant clinic knowledge was retrieved for this query."

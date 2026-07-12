@@ -12,7 +12,6 @@ import threading
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Dict, List
 
 MAX_TURNS = 16  # keep memory bounded to ~last 8 exchanges
 
@@ -36,9 +35,9 @@ class Turn:
 @dataclass
 class SessionMemory:
     session_id: str
-    turns: List[Turn] = field(default_factory=list)
-    symptoms: List[str] = field(default_factory=list)
-    appointment_preferences: Dict[str, str] = field(default_factory=dict)
+    turns: list[Turn] = field(default_factory=list)
+    symptoms: list[str] = field(default_factory=list)
+    appointment_preferences: dict[str, str] = field(default_factory=dict)
     last_intent: str | None = None
 
     def add_turn(self, turn: Turn) -> None:
@@ -49,7 +48,7 @@ class SessionMemory:
         if turn.role == "user" and turn.intent:
             self.last_intent = turn.intent
 
-    def recent_dialogue(self, n: int = 8) -> List[Turn]:
+    def recent_dialogue(self, n: int = 8) -> list[Turn]:
         return self.turns[-n:]
 
     def summary(self) -> dict:
@@ -64,10 +63,27 @@ class SessionMemory:
 
 # Patterns for lightweight slot extraction.
 _SYMPTOM_VOCAB = [
-    "fever", "cough", "headache", "sore throat", "runny nose", "nausea",
-    "vomiting", "diarrhea", "rash", "dizziness", "fatigue", "chest pain",
-    "back pain", "stomach pain", "abdominal pain", "shortness of breath",
-    "chills", "body ache", "joint pain", "ear pain", "earache",
+    "fever",
+    "cough",
+    "headache",
+    "sore throat",
+    "runny nose",
+    "nausea",
+    "vomiting",
+    "diarrhea",
+    "rash",
+    "dizziness",
+    "fatigue",
+    "chest pain",
+    "back pain",
+    "stomach pain",
+    "abdominal pain",
+    "shortness of breath",
+    "chills",
+    "body ache",
+    "joint pain",
+    "ear pain",
+    "earache",
 ]
 
 _TIME_PATTERNS = [
@@ -85,9 +101,7 @@ class MemoryService:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._sessions: dict[str, SessionMemory] = defaultdict(
-            lambda: SessionMemory(session_id="")
-        )
+        self._sessions: dict[str, SessionMemory] = defaultdict(lambda: SessionMemory(session_id=""))
 
     def get(self, session_id: str) -> SessionMemory:
         with self._lock:

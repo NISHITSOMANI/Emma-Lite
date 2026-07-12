@@ -8,19 +8,20 @@ and return the path so the browser can play it back over `<audio>`.
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import uuid
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
 
 class TTSService:
-    def __init__(self, output_dir: str | Path, voice_rate: int = 175) -> None:
+    def __init__(self, output_dir: str | Path, voice_rate: int = 175, enabled: bool = True) -> None:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self.voice_rate = voice_rate
+        self.enabled = enabled
         self._lock = threading.Lock()
         self._engine = None
         self._available = self._probe()
@@ -28,13 +29,15 @@ class TTSService:
     def _probe(self) -> bool:
         try:
             import pyttsx3  # noqa: F401
+
             return True
         except Exception as exc:  # pragma: no cover
             logger.warning("pyttsx3 unavailable, TTS disabled: %s", exc)
             return False
 
-    def _build_engine(self):
+    def _build_engine(self) -> Any:
         import pyttsx3
+
         engine = pyttsx3.init()
         engine.setProperty("rate", self.voice_rate)
         # Prefer a softer / female voice when available — closer to a receptionist tone.
@@ -50,7 +53,7 @@ class TTSService:
 
     def synthesize(self, text: str) -> str | None:
         """Render `text` to a WAV file and return its filename (or None on failure)."""
-        if not self._available or not text or not text.strip():
+        if not self.enabled or not self._available or not text or not text.strip():
             return None
 
         filename = f"emma_{uuid.uuid4().hex}.wav"

@@ -12,11 +12,10 @@ Falls back to a deterministic safe response if the Gemini API is unavailable
 from __future__ import annotations
 
 import logging
-import os
-from typing import List
 
 try:  # Gemini import is optional at module load time so the app can start without a key.
     import warnings
+
     with warnings.catch_warnings():
         # google-generativeai prints a FutureWarning urging migration to google-genai;
         # silence it so demos have a clean console.
@@ -41,15 +40,24 @@ Persona and tone:
 - Never sound robotic or clinical. Never lecture.
 
 Hard rules:
-- You are NOT a doctor. Do NOT diagnose. Do NOT prescribe specific medications or dosages beyond standard over-the-counter guidance.
-- If the user describes a medical emergency (chest pain, stroke signs, severe bleeding, anaphylaxis, suicidal intent, unconsciousness, severe breathing difficulty), stop normal flow, urge them to call emergency services immediately, and offer brief first-aid awareness only.
-- When the user asks something clinical, ground your response in the retrieved clinic knowledge. If the knowledge does not cover it, say so honestly and recommend speaking to a clinician.
-- Never invent facts about the clinic's hours, prices, or policies. Use the retrieved policies verbatim where relevant.
+- You are NOT a doctor. Do NOT diagnose. Do NOT prescribe specific medications
+    or dosages beyond standard over-the-counter guidance.
+- If the user describes a medical emergency (chest pain, stroke signs, severe
+    bleeding, anaphylaxis, suicidal intent, unconsciousness, severe breathing
+    difficulty), stop normal flow, urge them to call emergency services
+    immediately, and offer brief first-aid awareness only.
+- When the user asks something clinical, ground your response in the retrieved clinic
+    knowledge. If the knowledge does not cover it, say so honestly and recommend
+    speaking to a clinician.
+- Never invent facts about the clinic's hours, prices, or policies. Use the
+    retrieved policies verbatim where relevant.
 - Keep replies short for voice: 2–4 sentences in most cases, unless the user asks for detail.
 
 Behavior:
-- Acknowledge prior context naturally when relevant (symptoms the user already mentioned, an appointment time they already gave, etc.).
-- When booking is requested, ask one missing piece of information at a time (date/time, reason, in-person vs telehealth).
+- Acknowledge prior context naturally when relevant (symptoms the user already
+    mentioned, an appointment time they already gave, etc.).
+- When booking is requested, ask one missing piece of information at a time
+    (date/time, reason, in-person vs telehealth).
 - End with a gentle next step or question when appropriate.
 """
 
@@ -96,9 +104,13 @@ class LLMService:
                 "Set GEMINI_API_KEY for full responses."
             )
 
+    @property
+    def status(self) -> str:
+        return "online" if self._client is not None else "fallback"
+
     # ----------------------------------------------------------- prompt build
 
-    def _format_history(self, turns: List[Turn]) -> list:
+    def _format_history(self, turns: list[Turn]) -> list:
         """Convert session turns into Gemini chat history format."""
         history = []
         # Drop the most recent user turn; it becomes the prompt itself.
@@ -111,7 +123,7 @@ class LLMService:
         self,
         user_message: str,
         intent: str,
-        retrieved: List[RetrievedChunk],
+        retrieved: list[RetrievedChunk],
         memory: SessionMemory,
     ) -> str:
         from .rag_service import RAGService  # local import to avoid cycle
@@ -141,7 +153,7 @@ class LLMService:
         user_message: str,
         intent: str,
         is_emergency: bool,
-        retrieved: List[RetrievedChunk],
+        retrieved: list[RetrievedChunk],
         memory: SessionMemory,
     ) -> str:
         if is_emergency:
@@ -173,7 +185,7 @@ class LLMService:
     # --------------------------------------------------------------- fallback
 
     @staticmethod
-    def _fallback_response(intent: str, retrieved: List[RetrievedChunk]) -> str:
+    def _fallback_response(intent: str, retrieved: list[RetrievedChunk]) -> str:
         """Deterministic graceful response when Gemini is unavailable."""
         if intent == "greeting":
             return (

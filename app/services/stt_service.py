@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -19,12 +20,13 @@ class STTService:
         self._model = None
         self._lock = threading.Lock()
 
-    def _ensure_loaded(self):
+    def _ensure_loaded(self) -> Any:
         if self._model is not None:
             return self._model
         with self._lock:
             if self._model is None:
                 import whisper  # local import keeps startup fast
+
                 logger.info("Loading Whisper model: %s", self.model_size)
                 self._model = whisper.load_model(self.model_size)
                 logger.info("Whisper model loaded.")

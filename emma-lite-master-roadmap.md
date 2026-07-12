@@ -40,7 +40,7 @@ If any of these are wrong, the **shape** of the roadmap (phases → epics → ta
 
 | #  | Phase                                     | Priority    | Est. Duration               | Status         |
 | -- | ----------------------------------------- | ----------- | --------------------------- | -------------- |
-| 0  | Foundation & Stabilization                | 🟥 Critical | 1–2 weeks                  | ⬜ Not Started |
+| 0  | Foundation & Stabilization                | 🟥 Critical | 1–2 weeks                  | 🟡 In Progress |
 | 1  | Core Architecture Refactor                | 🟥 Critical | 2–3 weeks                  | ⬜ Not Started |
 | 2  | Agentic AI Core (Planner/Reasoner/Router) | 🟥 Critical | 3–4 weeks                  | ⬜ Not Started |
 | 3  | Memory System                             | 🟧 High     | 2–3 weeks                  | ⬜ Not Started |
@@ -64,14 +64,14 @@ If any of these are wrong, the **shape** of the roadmap (phases → epics → ta
 ### Overall Project Progress
 
 ```
-[                                                  ] 0%
+[=========                                         ] 1%
 ```
 
 ### Progress Per Phase
 
 | Phase              | Progress | Epics Done | Tasks Done |
 | ------------------ | -------- | ---------- | ---------- |
-| 0. Foundation      | 0%       | 0/3        | 0/14       |
+| 0. Foundation      | 86%      | 2/3        | 12/14      |
 | 1. Architecture    | 0%       | 0/4        | 0/18       |
 | 2. Agentic AI Core | 0%       | 0/5        | 0/22       |
 | 3. Memory          | 0%       | 0/4        | 0/16       |
@@ -88,11 +88,17 @@ If any of these are wrong, the **shape** of the roadmap (phases → epics → ta
 
 ### Current Sprint
 
-- [ ] *(fill in once Phase 0 begins)*
+- [x] Centralized runtime config into `app/config.py` and removed direct env lookups from `app.py`
+- [x] Added `docs/audit_current_structure.md`, `docs/config.md`, and `docs/architecture/folder_structure.md`
+- [x] Added cross-platform bootstrap scripts: `scripts/setup.ps1` and `scripts/setup.sh`
+- [x] Added a top-level crash handler and startup failure logging in `app.py`
+- [x] Pinned runtime dependencies and added dev tooling: `requirements-dev.txt`, `pyproject.toml`, `.pre-commit-config.yaml`
+- [x] Added `CONTRIBUTING.md`, `docs/known_issues.md`, and `docs/technical_debt.md`
+- [x] Added persistent file logging for crash handling and wired bootstrap scripts to install dev tooling and pre-commit
 
 ### Next Sprint
 
-- [ ] *(planned after current sprint review)*
+- [ ] Phase 0 closeout: run the bootstrap flow on the target OS matrix and start the Phase 1 architecture refactor
 
 ### Blockers
 
@@ -102,13 +108,16 @@ If any of these are wrong, the **shape** of the roadmap (phases → epics → ta
 
 | ID     | Description                                          | Severity | Introduced In | Status  |
 | ------ | ---------------------------------------------------- | -------- | ------------- | ------- |
-| TD-001 | *(example)* Config values hardcoded across modules | 🟧 High  | Pre-roadmap   | ⬜ Open |
+| TD-001 | Runtime config is now centralized, but the app still uses a monolithic Flask entrypoint. | 🟧 High  | Phase 0       | ⬜ Open |
+| TD-002 | Full CI, reproducible lockfiles, and automated regression tests are still future work. | 🟧 High  | Phase 0       | ⬜ Open |
 
 ### Known Issues Log
 
 | ID      | Description                                          | Severity | Reported | Status  |
 | ------- | ---------------------------------------------------- | -------- | -------- | ------- |
-| BUG-001 | *(example)* Wake word occasionally double-triggers | 🟧 High  | —       | ⬜ Open |
+| BUG-001 | `README.md` had duplicate setup instructions and stale step numbering before the Phase 0 cleanup. | 🟨 Medium | 2026-07-12 | ⬜ Open |
+| BUG-002 | Crash handling needed persistent file logging before the Phase 0 fix. | 🟧 High | 2026-07-12 | ⬜ Open |
+| BUG-003 | `api_status()` used a private LLM client attribute instead of a public status accessor. | 🟨 Medium | 2026-07-12 | ⬜ Open |
 
 > 💡 **Tip:** Keep the Technical Debt and Known Issues logs alive the entire project. They are not "Phase 0 only" artifacts — every phase will add and close entries here.
 

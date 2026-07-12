@@ -18,6 +18,7 @@ env/
 # Flask / app runtime artifacts
 instance/
 *.log
+logs/
 
 # Test / lint / build caches
 .pytest_cache/

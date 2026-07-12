@@ -19,9 +19,16 @@ import os
 import tempfile
 import time
 import uuid
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from dotenv import load_dotenv
+from app.config import config
+from app.services.intent_service import IntentService
+from app.services.llm_service import LLMService
+from app.services.memory_service import MemoryService
+from app.services.rag_service import RAGService
+from app.services.stt_service import STTService
+from app.services.tts_service import TTSService
 from flask import (
     Flask,
     jsonify,
@@ -30,18 +37,9 @@ from flask import (
     send_from_directory,
     session,
 )
-
-from app.services.intent_service import IntentService
-from app.services.llm_service import LLMService
-from app.services.memory_service import MemoryService
-from app.services.rag_service import RAGService
-from app.services.stt_service import STTService
-from app.services.tts_service import TTSService
-
+from werkzeug.exceptions import HTTPException
 
 # ---------------------------------------------------------------- setup
-
-load_dotenv()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,17 +48,38 @@ logging.basicConfig(
 logger = logging.getLogger("emma")
 
 BASE_DIR = Path(__file__).resolve().parent
+LOG_DIR = BASE_DIR / "logs"
 KB_DIR = BASE_DIR / "knowledge_base"
 RAG_CACHE_DIR = BASE_DIR / "rag" / "cache"
 TTS_DIR = BASE_DIR / "app" / "static" / "tts"
 TTS_DIR.mkdir(parents=True, exist_ok=True)
+LOG_DIR.mkdir(parents=True, exist_ok=True)
+
+file_handler = RotatingFileHandler(
+    LOG_DIR / "emma.log",
+    maxBytes=1_000_000,
+    backupCount=3,
+    encoding="utf-8",
+)
+file_handler.setLevel(logging.INFO)
+file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s — %(message)s"))
+
+stream_handler = logging.StreamHandler()
+stream_handler.setLevel(logging.INFO)
+stream_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s — %(message)s"))
 
 app = Flask(
     __name__,
     template_folder=str(BASE_DIR / "app" / "templates"),
     static_folder=str(BASE_DIR / "app" / "static"),
 )
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "emma-lite-dev-secret")
+app.secret_key = config.flask_secret_key
+
+root_logger = logging.getLogger()
+root_logger.setLevel(logging.INFO)
+root_logger.handlers.clear()
+root_logger.addHandler(stream_handler)
+root_logger.addHandler(file_handler)
 
 # --------------------------------------------------------------- services
 
@@ -69,16 +88,17 @@ memory_service = MemoryService()
 rag_service = RAGService(
     kb_dir=KB_DIR,
     cache_dir=RAG_CACHE_DIR,
-    embeddings_model=os.environ.get(
-        "EMBEDDINGS_MODEL", "sentence-transformers/all-MiniLM-L6-v2"
-    ),
+    embeddings_model=config.embeddings_model,
 )
 llm_service = LLMService(
-    api_key=os.environ.get("GEMINI_API_KEY"),
-    model_name=os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"),
+    api_key=config.gemini_api_key,
+    model_name=config.gemini_model,
 )
-stt_service = STTService(model_size=os.environ.get("WHISPER_MODEL", "base"))
-tts_service = TTSService(output_dir=TTS_DIR)
+stt_service = STTService(model_size=config.whisper_model)
+tts_service = TTSService(
+    output_dir=TTS_DIR,
+    enabled=config.feature_flags.get("tts_enabled", True),
+)
 
 
 def _ensure_session_id() -> str:
@@ -109,13 +129,15 @@ def index():
 
 @app.route("/api/status")
 def api_status():
-    return jsonify({
-        "llm": "online" if llm_service._client is not None else "fallback",
-        "stt": "ready",
-        "tts": "ready" if tts_service._available else "unavailable",
-        "rag": "ready" if rag_service._vectorstore is not None else "loading",
-        "kb_files": [p.name for p in sorted(KB_DIR.glob("*")) if p.is_file()],
-    })
+    return jsonify(
+        {
+            "llm": llm_service.status,
+            "stt": "ready",
+            "tts": "ready" if tts_service._available else "unavailable",
+            "rag": "ready" if rag_service._vectorstore is not None else "loading",
+            "kb_files": [p.name for p in sorted(KB_DIR.glob("*")) if p.is_file()],
+        }
+    )
 
 
 @app.route("/api/chat", methods=["POST"])
@@ -153,15 +175,21 @@ def api_voice():
             pass
 
     if not transcript.strip():
-        return jsonify({
-            "transcript": "",
-            "reply": "I didn't catch that — could you try again?",
-            "intent": {"intent": "general_health_query", "confidence": 0.1, "is_emergency": False},
-            "sources": [],
-            "audio_url": None,
-            "memory": memory_service.get(_ensure_session_id()).summary(),
-            "latency_ms": 0,
-        })
+        return jsonify(
+            {
+                "transcript": "",
+                "reply": "I didn't catch that — could you try again?",
+                "intent": {
+                    "intent": "general_health_query",
+                    "confidence": 0.1,
+                    "is_emergency": False,
+                },
+                "sources": [],
+                "audio_url": None,
+                "memory": memory_service.get(_ensure_session_id()).summary(),
+                "latency_ms": 0,
+            }
+        )
 
     result = _handle_turn(transcript)
     result["transcript"] = transcript
@@ -178,6 +206,18 @@ def api_reset():
 @app.route("/static/tts/<path:filename>")
 def serve_tts(filename: str):
     return send_from_directory(str(TTS_DIR), filename)
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(exc: Exception):
+    if isinstance(exc, HTTPException):
+        return exc
+
+    logger.exception("Unhandled application error")
+    payload = {"error": "Something went wrong. I've logged it."}
+    if request.path.startswith("/api/") or request.accept_mimetypes.accept_json:
+        return jsonify(payload), 500
+    return payload["error"], 500
 
 
 # --------------------------------------------------------------- core turn
@@ -208,11 +248,7 @@ def _handle_turn(user_message: str) -> dict:
     memory_service.record_assistant(sid, reply)
 
     audio_filename = tts_service.synthesize(reply)
-    audio_url = (
-        f"/static/tts/{audio_filename}?t={int(time.time())}"
-        if audio_filename
-        else None
-    )
+    audio_url = f"/static/tts/{audio_filename}?t={int(time.time())}" if audio_filename else None
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     return {
@@ -229,9 +265,15 @@ def _handle_turn(user_message: str) -> dict:
 
 
 if __name__ == "__main__":
-    _warm_rag()
-    host = os.environ.get("FLASK_HOST", "0.0.0.0")
-    port = int(os.environ.get("FLASK_PORT", "5000"))
-    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
-    logger.info("Starting EMMA-Lite on http://%s:%s", host, port)
-    app.run(host=host, port=port, debug=debug, use_reloader=False)
+    try:
+        _warm_rag()
+        host = config.flask_host
+        port = config.flask_port
+        debug = config.flask_debug
+        logger.info("Starting EMMA-Lite on http://%s:%s", host, port)
+        app.run(host=host, port=port, debug=debug, use_reloader=False)
+    except KeyboardInterrupt:
+        logger.info("Shutdown requested by user.")
+    except Exception:
+        logger.exception("Fatal startup failure")
+        raise SystemExit(1) from None

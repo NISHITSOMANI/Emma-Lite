@@ -1,0 +1,6 @@
+{
+  "name": "broken_plugin",
+  "version": "1.0.0",
+  "description": "An invalid manifest with a syntax error",
+  "entrypoint":
+}

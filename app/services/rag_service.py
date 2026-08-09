@@ -2,20 +2,23 @@
 
 Loads the local healthcare knowledge base, chunks it, embeds it with a
 sentence-transformers model, and stores vectors in an in-process FAISS index
-via LangChain. The index is cached after first load for fast restarts.
+via LangChain. The similarity search is executed in a background thread
+to avoid blocking the asyncio event loop.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import pickle
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from langchain_community.document_loaders import TextLoader
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_community.vectorstores import FAISS
+
+from app.core.interfaces.rag import RAGService as IRAGService, RetrievedChunk
 
 try:  # langchain >= 0.2 moved splitters into their own package
     from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -25,23 +28,7 @@ except ImportError:  # older langchain
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class RetrievedChunk:
-    """A single retrieved passage along with its source metadata."""
-
-    text: str
-    source: str
-    score: float
-
-    def to_dict(self) -> dict:
-        return {
-            "text": self.text,
-            "source": self.source,
-            "score": round(float(self.score), 4),
-        }
-
-
-class RAGService:
+class RAGService(IRAGService):
     """Light-weight RAG pipeline over a folder of markdown / text files."""
 
     def __init__(
@@ -63,6 +50,27 @@ class RAGService:
         self._vectorstore: FAISS | None = None
         self._manifest_path = self.cache_dir / "manifest.pkl"
         self._index_path = self.cache_dir / "faiss_index"
+
+    @property
+    def status(self) -> str:
+        return "online" if self._vectorstore is not None else "loading"
+
+    def health_check(self) -> dict[str, Any]:
+        doc_count = 0
+        if self._vectorstore is not None:
+            try:
+                doc_count = len(self._vectorstore.docstore._dict)
+            except Exception:
+                pass
+        return {
+            "status": self.status,
+            "details": {
+                "kb_directory": str(self.kb_dir),
+                "cache_directory": str(self.cache_dir),
+                "embeddings_model": self.embeddings_model_name,
+                "chunks_indexed": doc_count,
+            },
+        }
 
     # ------------------------------------------------------------------ utils
 
@@ -155,9 +163,14 @@ class RAGService:
         self._vectorstore = self._build_index()
         self._persist()
 
-    def retrieve(self, query: str, k: int = 3) -> list[RetrievedChunk]:
+    async def retrieve(self, query: str, k: int = 3) -> list[RetrievedChunk]:
+        """Retrieve relevant knowledge chunks asynchronously."""
         if not query or not query.strip():
             return []
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._retrieve_blocking, query, k)
+
+    def _retrieve_blocking(self, query: str, k: int = 3) -> list[RetrievedChunk]:
         if self._vectorstore is None:
             self.initialize()
         assert self._vectorstore is not None

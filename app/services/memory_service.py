@@ -9,57 +9,11 @@ from __future__ import annotations
 
 import re
 import threading
-import time
 from collections import defaultdict
-from dataclasses import dataclass, field
+from typing import Any
 
-MAX_TURNS = 16  # keep memory bounded to ~last 8 exchanges
-
-
-@dataclass
-class Turn:
-    role: str  # "user" or "assistant"
-    content: str
-    intent: str | None = None
-    timestamp: float = field(default_factory=time.time)
-
-    def to_dict(self) -> dict:
-        return {
-            "role": self.role,
-            "content": self.content,
-            "intent": self.intent,
-            "timestamp": self.timestamp,
-        }
-
-
-@dataclass
-class SessionMemory:
-    session_id: str
-    turns: list[Turn] = field(default_factory=list)
-    symptoms: list[str] = field(default_factory=list)
-    appointment_preferences: dict[str, str] = field(default_factory=dict)
-    last_intent: str | None = None
-
-    def add_turn(self, turn: Turn) -> None:
-        self.turns.append(turn)
-        if len(self.turns) > MAX_TURNS:
-            # drop oldest, keep most recent
-            self.turns = self.turns[-MAX_TURNS:]
-        if turn.role == "user" and turn.intent:
-            self.last_intent = turn.intent
-
-    def recent_dialogue(self, n: int = 8) -> list[Turn]:
-        return self.turns[-n:]
-
-    def summary(self) -> dict:
-        return {
-            "session_id": self.session_id,
-            "symptoms": self.symptoms,
-            "appointment_preferences": self.appointment_preferences,
-            "last_intent": self.last_intent,
-            "turn_count": len(self.turns),
-        }
-
+from app.core.interfaces.memory import MemoryService as IMemoryService
+from app.core.interfaces.memory import SessionMemory, Turn
 
 # Patterns for lightweight slot extraction.
 _SYMPTOM_VOCAB = [
@@ -86,6 +40,13 @@ _SYMPTOM_VOCAB = [
     "earache",
 ]
 
+_SYMPTOM_ALIASES = {
+    "sore throat": [
+        r"\b(?:my|mine'?s|the)?\s*throat\s+(?:is\s+)?(?:sore|hurts|painful)\b",
+        r"\b(?:pain|soreness)\s+in\s+(?:my\s+)?throat\b",
+    ],
+}
+
 _TIME_PATTERNS = [
     r"\btomorrow\b",
     r"\btoday\b",
@@ -96,12 +57,26 @@ _TIME_PATTERNS = [
 ]
 
 
-class MemoryService:
+class MemoryService(IMemoryService):
     """Thread-safe in-memory store keyed by session_id."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._sessions: dict[str, SessionMemory] = defaultdict(lambda: SessionMemory(session_id=""))
+
+    @property
+    def status(self) -> str:
+        return "online"
+
+    def health_check(self) -> dict[str, Any]:
+        with self._lock:
+            sessions_count = len(self._sessions)
+        return {
+            "status": self.status,
+            "details": {
+                "active_sessions": sessions_count
+            }
+        }
 
     def get(self, session_id: str) -> SessionMemory:
         with self._lock:
@@ -129,6 +104,12 @@ class MemoryService:
     @staticmethod
     def _extract_slots(session: SessionMemory, text: str) -> None:
         lower = text.lower()
+        for symptom, patterns in _SYMPTOM_ALIASES.items():
+            if symptom in session.symptoms:
+                continue
+            if any(re.search(pattern, lower) for pattern in patterns):
+                session.symptoms.append(symptom)
+
         for sym in _SYMPTOM_VOCAB:
             if sym in lower and sym not in session.symptoms:
                 session.symptoms.append(sym)

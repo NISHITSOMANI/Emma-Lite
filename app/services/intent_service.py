@@ -9,16 +9,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, field
-
-INTENTS = (
-    "emergency",
-    "symptom_check",
-    "appointment_booking",
-    "greeting",
-    "followup",
-    "general_health_query",
-)
+from typing import Any
+from app.core.interfaces.intent import IntentService as IIntentService, IntentResult
 
 # Patterns ordered by priority. Emergency always wins.
 _EMERGENCY_PATTERNS = [
@@ -72,28 +64,25 @@ _FOLLOWUP_PATTERNS = [
 ]
 
 
-@dataclass
-class IntentResult:
-    intent: str
-    confidence: float
-    matched_keywords: list[str] = field(default_factory=list)
-    is_emergency: bool = False
-
-    def to_dict(self) -> dict:
-        return {
-            "intent": self.intent,
-            "confidence": round(self.confidence, 2),
-            "matched_keywords": self.matched_keywords,
-            "is_emergency": self.is_emergency,
-        }
-
-
-class IntentService:
+class IntentService(IIntentService):
     """Rule-based intent router with emergency override."""
+
+    @property
+    def status(self) -> str:
+        return "online"
+
+    def health_check(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "details": {
+                "engine": "rule-based",
+                "rules_loaded": len(_EMERGENCY_PATTERNS) + len(_APPOINTMENT_PATTERNS) + len(_GREETING_PATTERNS) + len(_SYMPTOM_PATTERNS) + len(_FOLLOWUP_PATTERNS)
+            }
+        }
 
     def classify(self, text: str) -> IntentResult:
         if not text or not text.strip():
-            return IntentResult(intent="general_health_query", confidence=0.2)
+            return IntentResult(intent="general_health_query", confidence=0.2, matched_keywords=[])
 
         lower = text.lower().strip()
 
@@ -138,8 +127,8 @@ class IntentService:
                 matched_keywords=matches,
             )
 
-        return IntentResult(intent="general_health_query", confidence=0.4)
 
+        return IntentResult(intent="general_health_query", confidence=0.2, matched_keywords=[])
     @staticmethod
     def _find_matches(text: str, patterns: Iterable[str]) -> Iterable[str]:
         for pat in patterns:

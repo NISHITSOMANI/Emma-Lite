@@ -1,12 +1,12 @@
 """Text-to-speech service using pyttsx3.
 
-pyttsx3 drives the local OS speech engine (SAPI on Windows, NSSpeech on
-macOS, eSpeak on Linux). We render each utterance to a WAV file on disk
-and return the path so the browser can play it back over `<audio>`.
+Uses an executor thread to run the synchronous pyttsx3 speech engine calls
+without blocking the main event loop.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import uuid
@@ -17,6 +17,8 @@ logger = logging.getLogger(__name__)
 
 
 class TTSService:
+    """Non-blocking pyttsx3 text-to-speech service."""
+
     def __init__(self, output_dir: str | Path, voice_rate: int = 175, enabled: bool = True) -> None:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -26,12 +28,28 @@ class TTSService:
         self._engine = None
         self._available = self._probe()
 
+    @property
+    def status(self) -> str:
+        if not self.enabled:
+            return "disabled"
+        return "online" if self._available else "unavailable"
+
+    def health_check(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "details": {
+                "voice_rate": self.voice_rate,
+                "enabled": self.enabled,
+                "available": self._available,
+            },
+        }
+
     def _probe(self) -> bool:
         try:
             import pyttsx3  # noqa: F401
 
             return True
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:
             logger.warning("pyttsx3 unavailable, TTS disabled: %s", exc)
             return False
 
@@ -40,7 +58,6 @@ class TTSService:
 
         engine = pyttsx3.init()
         engine.setProperty("rate", self.voice_rate)
-        # Prefer a softer / female voice when available — closer to a receptionist tone.
         try:
             for v in engine.getProperty("voices"):
                 name = (getattr(v, "name", "") or "").lower()
@@ -51,8 +68,12 @@ class TTSService:
             pass
         return engine
 
-    def synthesize(self, text: str) -> str | None:
-        """Render `text` to a WAV file and return its filename (or None on failure)."""
+    async def synthesize(self, text: str) -> str | None:
+        """Render text to WAV asynchronously by offloading to an executor."""
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, self._synthesize_blocking, text)
+
+    def _synthesize_blocking(self, text: str) -> str | None:
         if not self.enabled or not self._available or not text or not text.strip():
             return None
 
